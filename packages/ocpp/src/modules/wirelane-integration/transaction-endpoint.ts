@@ -65,6 +65,10 @@ type TransactionRoute = { Querystring: TransactionQuerystring };
  * A transaction with its stored TransactionEvents, ascending by `seqNo`, for ocpp-adapter's
  * reconciliation. Each event has the shape of an OCPP 2.0.1 TransactionEventRequest, built from
  * what CitrineOS stored of it. Answers 404 when the station has no such transaction.
+ *
+ * `isActive: false` does not imply a stored `Ended` event: when another transaction starts on
+ * the same EVSE, upstream sets the older one inactive without storing an event, and answers its
+ * later Updated and Ended events without storing them. `events` then end with Started or Updated.
  */
 export class TransactionEndpoint extends AbstractEndpoint<TransactionRoute> {
   static readonly route: ICommandEndpointMetadata = {

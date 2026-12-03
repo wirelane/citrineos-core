@@ -93,7 +93,6 @@ describe('TransactionEndpoint', () => {
         timestamp: '2026-01-01T10:00:00.000Z',
         triggerReason: 'CablePluggedIn',
         seqNo: 0,
-        transactionInfo: { transactionId: 'tx-42' },
         evseId: 55,
         evse: { databaseId: 55, id: 2, connectorId: 1 },
         idTokenValue: null,
@@ -187,6 +186,29 @@ describe('TransactionEndpoint', () => {
       transactionId: 'tx-42',
       isActive: true,
       evseId: 31,
+    });
+    readAllByStationIdAndTransactionId.mockResolvedValue([]);
+    const mounted = await mount();
+
+    const response = await mounted.server.inject({
+      method: 'GET',
+      url: `${URL}?ocppConnectionName=CS001&transactionId=tx-42`,
+    });
+
+    expect(response.json()).toEqual({
+      transactionId: 'tx-42',
+      isActive: true,
+      evse: { id: 2 },
+      events: [],
+    });
+  });
+
+  it("answers the EVSE without connectorId when the transaction's connector is not the station's", async () => {
+    readTransactionByStationIdAndTransactionId.mockResolvedValue({
+      transactionId: 'tx-42',
+      isActive: true,
+      evseId: 31,
+      connectorId: 98,
     });
     readAllByStationIdAndTransactionId.mockResolvedValue([]);
     const mounted = await mount();
