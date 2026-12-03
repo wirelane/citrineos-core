@@ -15,6 +15,7 @@ import {
   type TransactionEventDto,
 } from '@citrineos/types';
 import {
+  type IConnectorRepository,
   type ITransactionEventRepository,
   type ITransactionRepository,
   OCPP2_0_1_Mapper,
@@ -45,9 +46,16 @@ export interface TransactionEventEntry {
   meterValue?: OCPP2_0_1.MeterValueType[];
 }
 
+export interface TransactionEvse {
+  id: number;
+  connectorId?: number;
+}
+
 export interface TransactionResponse {
   transactionId: string;
   isActive: boolean;
+  /** OCPP numbers of the transaction's EVSE and connector, when they can be resolved. */
+  evse?: TransactionEvse;
   events: TransactionEventEntry[];
 }
 
@@ -68,6 +76,11 @@ export class TransactionEndpoint extends AbstractEndpoint<TransactionRoute> {
       properties: {
         transactionId: { type: 'string' },
         isActive: { type: 'boolean' },
+        evse: {
+          type: 'object',
+          properties: { id: { type: 'integer' }, connectorId: { type: 'integer' } },
+          required: ['id'],
+        },
         events: { type: 'array', items: { type: 'object', additionalProperties: true } },
       },
       required: ['transactionId', 'isActive', 'events'],
@@ -76,18 +89,22 @@ export class TransactionEndpoint extends AbstractEndpoint<TransactionRoute> {
 
   private readonly _transactionRepository: ITransactionRepository;
   private readonly _transactionEventRepository: ITransactionEventRepository;
+  private readonly _connectorRepository: IConnectorRepository;
 
   constructor({
     logger,
     transactionRepository,
     transactionEventRepository,
+    connectorRepository,
   }: AbstractEndpointDependencies & {
     transactionRepository: ITransactionRepository;
     transactionEventRepository: ITransactionEventRepository;
+    connectorRepository: IConnectorRepository;
   }) {
     super(logger);
     this._transactionRepository = transactionRepository;
     this._transactionEventRepository = transactionEventRepository;
+    this._connectorRepository = connectorRepository;
   }
 
   async handle(
@@ -113,13 +130,49 @@ export class TransactionEndpoint extends AbstractEndpoint<TransactionRoute> {
       ocppConnectionName,
       transactionId,
     );
+    const evse = await this._resolveEvse(tenantId, ocppConnectionName, transaction);
     return {
       transactionId: transaction.transactionId,
       isActive: transaction.isActive,
+      ...(evse ? { evse } : {}),
       events: [...events]
         .sort((first, second) => first.seqNo - second.seqNo)
         .map((event) => toTransactionEventEntry(transaction, event)),
     };
+  }
+
+  /**
+   * The transaction row references its EVSE and connector by database id. The station's
+   * connectors, read with their EVSEs, translate those into the OCPP numbers. An EVSE without a
+   * connector row cannot be translated this way.
+   */
+  private async _resolveEvse(
+    tenantId: number,
+    ocppConnectionName: string,
+    transaction: TransactionDto,
+  ): Promise<TransactionEvse | undefined> {
+    if (transaction.connectorId == null && transaction.evseId == null) {
+      return undefined;
+    }
+    const connectors = await this._connectorRepository.readConnectorsByStationId(
+      tenantId,
+      ocppConnectionName,
+    );
+    const connector =
+      transaction.connectorId == null
+        ? undefined
+        : connectors.find((candidate) => candidate.id === transaction.connectorId);
+    const evseTypeId: unknown = (
+      connector ?? connectors.find((candidate) => candidate.evseId === transaction.evseId)
+    )?.evse?.evseTypeId;
+    if (typeof evseTypeId !== 'number') {
+      return undefined;
+    }
+    const evse: TransactionEvse = { id: evseTypeId };
+    if (connector?.evseTypeConnectorId != null) {
+      evse.connectorId = connector.evseTypeConnectorId;
+    }
+    return evse;
   }
 }
 

@@ -14,8 +14,17 @@ describe('TransactionEndpoint', () => {
   const { container } = createTestContainer();
   let readTransactionByStationIdAndTransactionId: ReturnType<typeof vi.fn>;
   let readAllByStationIdAndTransactionId: ReturnType<typeof vi.fn>;
+  let readConnectorsByStationId: ReturnType<typeof vi.fn>;
+
+  // Connectors of the station as the repository reads them, each with its EVSE.
+  const stationConnectors = [
+    { id: 40, evseId: 31, evseTypeConnectorId: 1, evse: { id: 31, evseTypeId: 2 } },
+    { id: 41, evseId: 32, evseTypeConnectorId: 1, evse: { id: 32, evseTypeId: 3 } },
+    { id: 42, evseId: 32, evseTypeConnectorId: 4, evse: { id: 32, evseTypeId: 3 } },
+  ];
 
   beforeEach(() => {
+    readConnectorsByStationId = vi.fn().mockResolvedValue(stationConnectors);
     readTransactionByStationIdAndTransactionId = vi.fn();
     readAllByStationIdAndTransactionId = vi.fn();
   });
@@ -24,6 +33,7 @@ describe('TransactionEndpoint', () => {
     const endpoint = getTestInstance(container, TransactionEndpoint, {
       transactionRepository: { readTransactionByStationIdAndTransactionId } as any,
       transactionEventRepository: { readAllByStationIdAndTransactionId } as any,
+      connectorRepository: { readConnectorsByStationId } as any,
     });
     return mountEndpoint(endpoint, TransactionEndpoint.route, WIRELANE_ENDPOINT_PREFIX);
   };
@@ -33,6 +43,8 @@ describe('TransactionEndpoint', () => {
       id: 17,
       transactionId: 'tx-42',
       isActive: false,
+      evseId: 32,
+      connectorId: 42,
     });
     readAllByStationIdAndTransactionId.mockResolvedValue([
       {
@@ -111,6 +123,7 @@ describe('TransactionEndpoint', () => {
     expect(response.json()).toEqual({
       transactionId: 'tx-42',
       isActive: false,
+      evse: { id: 3, connectorId: 4 },
       events: [
         {
           eventType: 'Started',
@@ -166,9 +179,51 @@ describe('TransactionEndpoint', () => {
     });
     expect(readTransactionByStationIdAndTransactionId).toHaveBeenCalledWith(7, 'CS001', 'tx-42');
     expect(readAllByStationIdAndTransactionId).toHaveBeenCalledWith(7, 'CS001', 'tx-42');
+    expect(readConnectorsByStationId).toHaveBeenCalledWith(7, 'CS001');
   });
 
-  it('answers an active transaction without stored events', async () => {
+  it("answers the EVSE without connectorId when the transaction's connector is unknown", async () => {
+    readTransactionByStationIdAndTransactionId.mockResolvedValue({
+      transactionId: 'tx-42',
+      isActive: true,
+      evseId: 31,
+    });
+    readAllByStationIdAndTransactionId.mockResolvedValue([]);
+    const mounted = await mount();
+
+    const response = await mounted.server.inject({
+      method: 'GET',
+      url: `${URL}?ocppConnectionName=CS001&transactionId=tx-42`,
+    });
+
+    expect(response.json()).toEqual({
+      transactionId: 'tx-42',
+      isActive: true,
+      evse: { id: 2 },
+      events: [],
+    });
+  });
+
+  it('omits the EVSE when no connector of the station belongs to it', async () => {
+    readTransactionByStationIdAndTransactionId.mockResolvedValue({
+      transactionId: 'tx-42',
+      isActive: true,
+      evseId: 99,
+      connectorId: 98,
+    });
+    readAllByStationIdAndTransactionId.mockResolvedValue([]);
+    const mounted = await mount();
+
+    const response = await mounted.server.inject({
+      method: 'GET',
+      url: `${URL}?ocppConnectionName=CS001&transactionId=tx-42`,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ transactionId: 'tx-42', isActive: true, events: [] });
+  });
+
+  it('answers an active transaction without EVSE and stored events', async () => {
     readTransactionByStationIdAndTransactionId.mockResolvedValue({
       transactionId: 'tx-42',
       isActive: true,
@@ -188,6 +243,7 @@ describe('TransactionEndpoint', () => {
       'CS001',
       'tx-42',
     );
+    expect(readConnectorsByStationId).not.toHaveBeenCalled();
   });
 
   it('answers 404 without an error log when the station has no such transaction', async () => {
