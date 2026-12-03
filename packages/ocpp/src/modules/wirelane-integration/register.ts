@@ -24,6 +24,7 @@ import { WirelaneBootNotificationRequestOcpp16Handler } from './handlers/wirelan
 import { WirelaneBootNotificationRequestOcpp2Handler } from './handlers/wirelane-boot-notification-request-ocpp-2-handler.js';
 import { WirelaneIntegrationModule } from './module.js';
 import { StationDiscoveryNotifier } from './station-discovery-notifier.js';
+import { TransactionEndpoint } from './transaction-endpoint.js';
 import { WirelaneApi } from './wirelane-api.js';
 import { WirelaneAuthorizationClient } from './wirelane-authorization-client.js';
 import { WirelaneTransactionService } from './wirelane-transaction-service.js';
@@ -51,6 +52,7 @@ const EVDRIVER_AUTHORIZE_HANDLERS = [
 
 export const WIRELANE_ENDPOINTS = [
   ActiveTransactionEndpoint,
+  TransactionEndpoint,
 ] satisfies ReadonlyArray<EndpointClass>;
 
 /**
