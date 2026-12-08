@@ -7,6 +7,7 @@ import fastify from 'fastify';
 import {
   type AbstractHandler,
   type AbstractModule,
+  type BuiltEndpoint,
   ConfigLoader,
   type IFileStorage,
   MemoryCache,
@@ -19,7 +20,9 @@ import {
   AuthorizeRequestOcpp201Handler,
   AuthorizeRequestOcpp21Handler,
 } from '@handlers/index.js';
+import { ActiveTransactionEndpoint } from '@modules/wirelane-integration/active-transaction-endpoint.js';
 import { WirelaneAuthorizeRequestOcpp201Handler } from '@modules/wirelane-integration/handlers/wirelane-authorize-request-ocpp-201-handler.js';
+import { TransactionEndpoint } from '@modules/wirelane-integration/transaction-endpoint.js';
 import { WirelaneCitrineOSServer } from '@modules/wirelane-integration/wirelane-citrineos-server.js';
 import { WirelaneTransactionService } from '@modules/wirelane-integration/wirelane-transaction-service.js';
 import { WirelaneWebhookDispatcher } from '@modules/wirelane-integration/wirelane-webhook-dispatcher.js';
@@ -90,6 +93,19 @@ describe('WirelaneCitrineOSServer', () => {
     expect(server.testApiSpecs[EventGroup.Api]?.apiTokens).toEqual(
       expect.arrayContaining(['commandsApi', 'wirelaneApi']),
     );
+  });
+
+  it('the Wirelane API serves the active-transaction and the transaction endpoint', () => {
+    const endpoints = resolveInModuleScope<BuiltEndpoint[]>('wirelaneEndpoints');
+
+    expect(endpoints.map(({ route }) => route.path)).toEqual([
+      '/transactions/activeTransaction',
+      '/transactions/transaction',
+    ]);
+    expect(endpoints.map(({ endpoint }) => endpoint.constructor)).toEqual([
+      ActiveTransactionEndpoint,
+      TransactionEndpoint,
+    ]);
   });
 
   it('EVDriver has no Authorize handler', () => {
